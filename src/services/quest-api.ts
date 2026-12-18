@@ -77,6 +77,10 @@ export const questApi = {
     return supabase.from('deeds').insert(deed);
   },
 
+  async createDeeds(supabase: SB, deeds: Record<string, unknown>[]) {
+    return supabase.from('deeds').insert(deeds);
+  },
+
   async updateDeed(supabase: SB, id: string, updates: Record<string, unknown>) {
     return supabase.from('deeds').update(updates).eq('id', id);
   },
