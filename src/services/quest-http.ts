@@ -80,6 +80,30 @@ export const questHttp = {
     return { data: Array.isArray(rows) ? rows : [], error: null };
   },
 
+  async importDeeds(
+    body: DeedCreateInput[] | { deeds: DeedCreateInput[] },
+  ): Promise<{ imported: number; error: QuestHttpError | null }> {
+    if (isQuestScreenshotFixtureMode()) {
+      const list = Array.isArray(body) ? body : body.deeds;
+      return { imported: list.length, error: null };
+    }
+    const res = await fetch(clientApiUrl('/api/v1/deeds/import'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await parseJson(res);
+    if (!res.ok) {
+      const idx = json.index;
+      const base = errMessage(json, res.statusText);
+      const message = typeof idx === 'number' ? `#${idx}: ${base}` : base;
+      return { imported: 0, error: { message } };
+    }
+    const imported = typeof json.imported === 'number' ? json.imported : 0;
+    return { imported, error: null };
+  },
+
   async createDeed(body: DeedCreateInput): Promise<{ error: QuestHttpError | null }> {
     if (isQuestScreenshotFixtureMode()) return { error: null };
     const res = await fetch(clientApiUrl('/api/v1/deeds'), {

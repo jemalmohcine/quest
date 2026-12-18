@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { User, Globe, Target, Bell, Download, Trash2, LogOut, Info, Camera, Loader2, X } from 'lucide-react';
+import { User, Globe, Target, Bell, Download, Upload, Trash2, LogOut, Info, Camera, Loader2, X } from 'lucide-react';
+import type { DeedCreateInput } from '@/lib/schemas/deed';
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { calendarMonthBounds, calendarWeekBounds } from '@/lib/calendar-period';
@@ -44,6 +45,8 @@ export function More() {
   const [tempName, setTempName] = useState(profile?.name || '');
   const [exportFilter, setExportFilter] = useState<'all' | 'week' | 'month'>('all');
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isImportingDeeds, setIsImportingDeeds] = useState(false);
+  const [importDeedsMessage, setImportDeedsMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [pillarDraft, setPillarDraft] = useState<Record<Pillar, string>>({
     soulset: '1',
@@ -275,6 +278,64 @@ export function More() {
       document.body.removeChild(link);
     } catch (error) {
       console.error('Error exporting data:', error);
+    }
+  };
+
+  const handleImportDeedsJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user || isImportingDeeds) return;
+
+    setImportDeedsMessage(null);
+    setIsImportingDeeds(true);
+    try {
+      const text = await file.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        setImportDeedsMessage({
+          type: 'error',
+          text: lang === 'fr' ? 'Fichier JSON invalide.' : 'Invalid JSON file.',
+        });
+        return;
+      }
+
+      let payload: DeedCreateInput[] | { deeds: DeedCreateInput[] };
+      if (Array.isArray(parsed)) {
+        payload = parsed as DeedCreateInput[];
+      } else if (parsed != null && typeof parsed === 'object' && Array.isArray((parsed as { deeds?: unknown }).deeds)) {
+        payload = { deeds: (parsed as { deeds: DeedCreateInput[] }).deeds };
+      } else {
+        setImportDeedsMessage({
+          type: 'error',
+          text:
+            lang === 'fr'
+              ? 'Format attendu : tableau ou objet avec la clé deeds.'
+              : 'Expected a JSON array or an object with a deeds key.',
+        });
+        return;
+      }
+
+      const { imported, error } = await questHttp.importDeeds(payload);
+      if (error) {
+        setImportDeedsMessage({ type: 'error', text: error.message });
+        return;
+      }
+
+      bumpDeeds();
+      setImportDeedsMessage({
+        type: 'success',
+        text: t('importActivitiesSuccess').replace('{count}', String(imported)),
+      });
+    } catch (err) {
+      console.error('Error importing deeds:', err);
+      setImportDeedsMessage({
+        type: 'error',
+        text: lang === 'fr' ? "Échec de l'import." : 'Import failed.',
+      });
+    } finally {
+      setIsImportingDeeds(false);
     }
   };
 
@@ -721,7 +782,50 @@ export function More() {
                   <Download className="h-5 w-5" />
                   {t('exportData')}
                 </Button>
+              </CardContent>
+            </Card>
 
+            <Card className={cn('overflow-hidden border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900', UI_CONSTANTS.cardRadius)}>
+              <CardContent className="space-y-6 p-8">
+                <div className="space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-zinc-400">{t('importActivitiesJson')}</p>
+                  <p className="text-xs font-medium leading-relaxed text-zinc-500 dark:text-zinc-400">{t('importActivitiesJsonHint')}</p>
+                </div>
+
+                <label
+                  className={cn(
+                    'flex h-16 w-full cursor-pointer items-center justify-start gap-5 border border-zinc-200 bg-zinc-50 px-8 text-[10px] font-black uppercase tracking-widest text-zinc-900 transition-all hover:-translate-y-0.5 hover:bg-zinc-100 active:scale-[0.99] dark:border-zinc-800 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700',
+                    isImportingDeeds && 'pointer-events-none opacity-60',
+                    UI_CONSTANTS.buttonRadius,
+                  )}
+                >
+                  {isImportingDeeds ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+                  {isImportingDeeds ? t('importActivitiesLoading') : t('importActivitiesChooseFile')}
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="sr-only"
+                    disabled={isImportingDeeds}
+                    onChange={(ev) => void handleImportDeedsJson(ev)}
+                  />
+                </label>
+
+                {importDeedsMessage && (
+                  <p
+                    role="status"
+                    className={cn(
+                      'px-1 text-xs font-bold leading-relaxed',
+                      importDeedsMessage.type === 'success' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400',
+                    )}
+                  >
+                    {importDeedsMessage.text}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className={cn('overflow-hidden border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900', UI_CONSTANTS.cardRadius)}>
+              <CardContent className="p-8">
                 <Dialog open={isDeleteModalOpen} onOpenChange={setIsDeleteModalOpen}>
                   <Button
                     type="button"
